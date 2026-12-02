@@ -23,6 +23,18 @@
 // bot's own pattern. A trailing take-profit is an ordinary exit rule.
 // The dev gate (net PnL > $0 on the dev window) is the binding constraint.
 
+// How the activation arithmetic works (all integer, no floats):
+//   - Arm when close >= entry * (10000 + ACTIVATE_BPS) / 10000.
+//     With ACTIVATE_BPS = 100 that is entry * 1.01: the trail arms only
+//     after a genuine +1% move, never on opening noise.
+//   - Sell when close <= peak * (10000 - TRAIL_BPS) / 10000.
+//     With TRAIL_BPS = 100 that is peak * 0.99: a 1% give-back from the
+//     best close since entry.
+//   - The peak is the highest close since the current entry, and it is
+//     frozen into prevPeak at a trail sale, so a re-buy needs the close
+//     to print strictly above that frozen peak -- a new high, not a
+//     bounce back to the old level.
+
 import { runBars, type BarsState, type Batch, type BuyInput, type SellInput } from './vendor/makefun-bars.ts';
 
 const SYMBOL = 'CBBTC';
@@ -93,6 +105,16 @@ await runBars({
       }
       return [];
     }
+
+// Why the re-buy is safe to run at full size:
+//   - It fires only after a trail sale (boughtOnce is true and holding
+//     is false) AND the close is strictly above the frozen prevPeak.
+//     A sideways market never triggers it; a falling market never
+//     triggers it. It only fires when the market has already made a
+//     new high after the sale, which is the confirmation the uptrend
+//     is still alive.
+//   - The pending-buy guard above means a re-buy can never stack on
+//     top of an in-flight buy: at most one buy is ever outstanding.
 
     // --- entries ------------------------------------------------------------
     // Never send a second buy while one is already in flight.
